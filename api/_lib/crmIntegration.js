@@ -104,7 +104,14 @@ export function verifyEvidenceBytes(bytes, expectedHash) {
 
 async function evidenceItem(path, expectedHash) {
   if (!path) throw new CrmSyncError('missing_evidence_metadata', 409);
-  return verifyEvidenceBytes(await downloadPdf(path), expectedHash);
+  const bytes = await downloadPdf(path);
+  if (sha256HexOfBytes(bytes) !== expectedHash || bytes.length > 25 * 1024 * 1024) {
+    throw new CrmSyncError('evidence_hash_mismatch', 409);
+  }
+  const { getServerSupabase, ROA_STORAGE_BUCKET } = await import('./supabaseServer.js');
+  const { data, error } = await getServerSupabase().storage.from(ROA_STORAGE_BUCKET).createSignedUrl(path, 300);
+  if (error || !data?.signedUrl) throw new CrmSyncError('evidence_url_unavailable', 503);
+  return { signedUrl: data.signedUrl, size: bytes.length, sha256: expectedHash };
 }
 
 export async function buildCrmRequest(row) {

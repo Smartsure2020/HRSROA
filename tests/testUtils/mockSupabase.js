@@ -287,6 +287,13 @@ export function makeMockSupabase() {
       from(bucket) {
         if (bucket !== 'roa-pdfs') throw new Error(`Unexpected bucket ${bucket}`);
         return {
+          async createSignedUrl(path) {
+            if (!storage.has(path)) return { data: null, error: { message: 'object missing' } };
+            return { data: { signedUrl: `https://project.supabase.co/storage/v1/object/sign/roa-pdfs/${path}?token=test` }, error: null };
+          },
+          async createSignedUploadUrl(path) {
+            return { data: { signedUrl: `https://project.supabase.co/storage/v1/object/upload/sign/roa-pdfs/${path}?token=test` }, error: null };
+          },
           async upload(path, bytes, _opts) {
             if (storage.has(path)) return { error: { message: `object exists at ${path}` } };
             const mode = uploadMode;
