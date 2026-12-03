@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
-  createFollowupRequest, downloadFollowupEvidence, listFollowupRequests,
+  createFollowupRequest, downloadFollowupEvidence, listFollowupRequests, prepareFollowupUpload,
   refreshFollowupRequest, remindFollowupRequest, sendFollowupRequest,
   syncFollowupRequest,
 } from '../../lib/roaSubmissionClient';
@@ -9,12 +9,6 @@ import {
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
 
 function formatDate(value) { return value ? new Date(value).toLocaleString() : '—'; }
-function toBase64(bytes) {
-  let value = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) value += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(value);
-}
-
 export default function FollowupSigning({ submissionId, enabled, initialAction }) {
   const [requests, setRequests] = useState([]);
   const [mode, setMode] = useState(initialAction === 'schedule' || initialAction === 'banking' ? initialAction : '');
@@ -58,7 +52,7 @@ export default function FollowupSigning({ submissionId, enabled, initialAction }
     setFile(null); setBytes(null); setPdf(null); setPosition(null); setDraft(null); setError('');
     if (!next) return;
     if (next.type !== 'application/pdf' || next.size > 12 * 1024 * 1024) {
-      setError('Select a PDF smaller than 12 MB.'); return;
+      setError('Select a PDF up to 12 MiB.'); return;
     }
     try {
       const data = new Uint8Array(await next.arrayBuffer());
@@ -80,13 +74,33 @@ export default function FollowupSigning({ submissionId, enabled, initialAction }
     setBusy(true); setError('');
     try {
       if (mode === 'schedule' && (!bytes || !position)) throw new Error('Choose a PDF and place the signature box.');
-      const id = crypto.randomUUID();
+      let fileSha256 = '';
+      if (mode === 'schedule') {
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        fileSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      }
+      const key = `hrs-followup-pending:${submissionId}:${mode}:${fileSha256}`;
+      const id = sessionStorage.getItem(key) || crypto.randomUUID();
+      sessionStorage.setItem(key, id);
+      if (mode === 'schedule') {
+        const ticket = await prepareFollowupUpload({ id, submissionId, kind: mode, sha256: fileSha256 });
+        if (ticket.request) {
+          setDraft(ticket.request.status === 'draft' ? ticket.request : null);
+          setRequests(current => [ticket.request, ...current.filter(item => item.id !== ticket.request.id)]);
+          sessionStorage.removeItem(key);
+          return;
+        }
+        await fetch(ticket.uploadUrl, { method: 'PUT', body: file,
+          headers: { 'Content-Type': 'application/pdf' }, cache: 'no-store' });
+        // A failed response may follow a committed upload. Create verifies the stored file.
+      }
       const { request } = await createFollowupRequest({
         id, submissionId, kind: mode,
-        ...(mode === 'schedule' ? { pdfBase64: toBase64(bytes), ...position } : {}),
+        ...(mode === 'schedule' ? position : {}),
       });
       setDraft(request);
       setRequests(current => [request, ...current.filter(item => item.id !== request.id)]);
+      sessionStorage.removeItem(key);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -113,7 +127,7 @@ export default function FollowupSigning({ submissionId, enabled, initialAction }
       <button type="button" onClick={() => { setMode('banking'); setDraft(null); setError(''); }} className="px-3 py-2 rounded border border-hrs-orange text-xs">Request signed banking details</button>
     </div>
     {mode === 'schedule' && !draft && <div className="space-y-3">
-      <label className="block text-xs font-semibold">Insurer schedule PDF <input type="file" accept="application/pdf,.pdf" onChange={e => chooseFile(e.target.files?.[0])} className="block mt-1" /></label>
+      <label className="block text-xs font-semibold">Insurer schedule PDF · maximum 12 MiB <input type="file" accept="application/pdf,.pdf" onChange={e => chooseFile(e.target.files?.[0])} className="block mt-1" /></label>
       {pdf && <>
         <div className="flex gap-2 items-center text-xs"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page} of {pdf.numPages}</span><button type="button" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}>Next</button></div>
         <p className="text-xs">Click or tap the exact place for the signature. Click again to reposition it.</p>
@@ -146,7 +160,9 @@ export default function FollowupSigning({ submissionId, enabled, initialAction }
         <p className="font-semibold">{item.kind === 'schedule' ? 'Policy schedule' : 'Banking details'} · {item.status} · {formatDate(item.createdAt)}</p>
         <p>{item.signerName} · {item.signerEmail}</p>
         <p>CRM: {item.crmSyncStatus || 'Not synced'}{item.crmSyncError ? ` · ${item.crmSyncError}` : ''}</p>
-        {item.kind === 'banking' && <p>{item.hasSigned ? 'Banking details signed' : 'Banking details outstanding'} · {item.proofReceived ? 'Proof received' : 'Proof outstanding'}</p>}
+        {item.kind === 'banking' && <p>{item.status === 'pending' && item.proofReceived
+          ? 'Proof received · Awaiting signature'
+          : `${item.hasSigned ? 'Banking details signed' : 'Banking details outstanding'} · ${item.proofReceived ? 'Proof received' : 'Proof outstanding'}`}</p>}
         <div className="flex flex-wrap gap-2">
           {item.status === 'draft' || item.status === 'failed' ? <button type="button" disabled={busy} onClick={() => act(item.id, sendFollowupRequest)}>Send</button> : null}
           {item.status === 'pending' && <><button type="button" disabled={busy} onClick={() => act(item.id, refreshFollowupRequest)}>Check status</button><button type="button" disabled={busy} onClick={() => act(item.id, remindFollowupRequest)}>Remind</button></>}

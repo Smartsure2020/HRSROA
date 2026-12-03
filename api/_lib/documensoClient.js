@@ -124,7 +124,7 @@ export async function createDocumensoEnvelope({
 }
 
 /** A single-signer follow-up. Its externalId is the independent request UUID. */
-export async function createFollowupEnvelope({ request, pdfBytes, redirectUrl }) {
+export async function createFollowupEnvelope({ request, pdfBytes }) {
   const { apiBase, apiToken } = getConfig();
   const title = request.kind === 'schedule' ? 'Policy schedule' : 'Banking Details Confirmation';
   const form = new FormData();
@@ -134,10 +134,9 @@ export async function createFollowupEnvelope({ request, pdfBytes, redirectUrl })
     meta: {
       subject: `Please sign your ${title} — HRS Insurance`,
       message: `Please review and sign your ${title}.`,
-      distributionMethod: 'EMAIL', language: 'en',
+      distributionMethod: request.kind === 'banking' ? 'NONE' : 'EMAIL', language: 'en',
       typedSignatureEnabled: true, uploadSignatureEnabled: true,
       drawSignatureEnabled: true,
-      ...(redirectUrl ? { redirectUrl } : {}),
     },
   }));
   form.append('files', new Blob([pdfBytes], { type: 'application/pdf' }),
@@ -258,7 +257,7 @@ export async function addRoaSigningFields({ envelopeId, envelope }) {
   };
 }
 
-export async function distributeDocumensoEnvelope({ envelopeId, subject, message, brokerEmail, redirectUrl }) {
+export async function distributeDocumensoEnvelope({ envelopeId, subject, message, brokerEmail, distributionMethod = 'EMAIL' }) {
   return jsonRequest('/envelope/distribute', {
     method: 'POST',
     body: JSON.stringify({
@@ -266,9 +265,8 @@ export async function distributeDocumensoEnvelope({ envelopeId, subject, message
       meta: {
         subject: subject || 'Please sign your Record of Advice — HRS Insurance',
         message: message || 'Please review and sign your Record of Advice.',
-        distributionMethod: 'EMAIL',
+        distributionMethod,
         emailReplyTo: brokerEmail,
-        ...(redirectUrl ? { redirectUrl } : {}),
       },
     }),
   });

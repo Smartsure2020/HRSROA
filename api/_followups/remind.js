@@ -1,6 +1,7 @@
 import { requireAuthenticatedBroker } from '../_lib/auth.js';
 import { getDocumensoEnvelope, redistributeDocumensoEnvelope } from '../_lib/documensoClient.js';
 import { isRequestId, ownedFollowup, publicFollowup, updateFollowup } from '../_lib/followupRepo.js';
+import { sendBankingInvitation } from '../_lib/followupInvitation.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -23,8 +24,19 @@ export default async function handler(req, res) {
     if (!recipient?.id || String(recipient.signingStatus).toUpperCase() === 'SIGNED') {
       return res.status(409).json({ error: 'signer_already_actioned' });
     }
-    await redistributeDocumensoEnvelope({ envelopeId: row.envelope_id, recipientIds: [recipient.id] });
-    const updated = await updateFollowup(id, { last_reminder_at: new Date().toISOString() });
+    let updated;
+    if (row.kind === 'banking') {
+      const retry = row.invitation_attempted_at
+        && (!row.invitation_sent_at || Date.parse(row.invitation_attempted_at) > Date.parse(row.invitation_sent_at));
+      const next = retry ? row : await updateFollowup(id, {
+        invitation_version: (row.invitation_version || 0) + 1,
+        invitation_attempted_at: new Date().toISOString(), invite_consumed_at: null,
+      });
+      updated = await sendBankingInvitation(next, { reminder: true });
+    } else {
+      await redistributeDocumensoEnvelope({ envelopeId: row.envelope_id, recipientIds: [recipient.id] });
+      updated = await updateFollowup(id, { last_reminder_at: new Date().toISOString() });
+    }
     return res.status(200).json({ request: publicFollowup(updated) });
   } catch { return res.status(502).json({ error: 'reminder_failed' }); }
 }

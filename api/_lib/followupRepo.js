@@ -90,6 +90,20 @@ export async function attachProof(id, { path, hash, contentType }) {
   throw new Error('proof_conflict');
 }
 
+export async function signedUploadUrl(path) {
+  const { data, error } = await getServerSupabase().storage.from(ROA_STORAGE_BUCKET)
+    .createSignedUploadUrl(path);
+  if (error || !data?.signedUrl) throw error || new Error('upload_url_unavailable');
+  return data.signedUrl;
+}
+
+export async function signedReadUrl(path, expiresIn = 300) {
+  const { data, error } = await getServerSupabase().storage.from(ROA_STORAGE_BUCKET)
+    .createSignedUrl(path, expiresIn);
+  if (error || !data?.signedUrl) throw error || new Error('download_url_unavailable');
+  return data.signedUrl;
+}
+
 export function publicFollowup(row) {
   return {
     id: row.id, submissionId: row.submission_id, kind: row.kind, status: row.status,

@@ -175,6 +175,10 @@ export async function createFollowupRequest(payload) {
   return postJson('/api/send-for-signature?operation=followup-create', payload);
 }
 
+export async function prepareFollowupUpload(payload) {
+  return postJson('/api/send-for-signature?operation=followup-create', { ...payload, action: 'prepare-upload' });
+}
+
 export async function sendFollowupRequest(id) {
   return postJson('/api/send-for-signature?operation=followup-send', { id });
 }
@@ -196,10 +200,18 @@ export async function downloadFollowupEvidence(id, kind) {
     headers: { ...(await authHeader()) }, cache: 'no-store',
   });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Download failed');
-  const url = URL.createObjectURL(await res.blob());
+  const ticket = await res.json();
+  const direct = await fetch(ticket.url, { cache: 'no-store' });
+  if (!direct.ok) throw new Error('Download failed');
+  const blob = await direct.blob();
+  if (blob.size !== ticket.size) throw new Error('Downloaded file size does not match');
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  if (hash !== ticket.sha256) throw new Error('Downloaded file could not be verified');
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `followup-${id}-${kind}.${kind === 'proof' ? (res.headers.get('content-type')?.includes('png') ? 'png' : res.headers.get('content-type')?.includes('jpeg') ? 'jpg' : 'pdf') : 'pdf'}`;
+  a.download = `followup-${id}-${kind}.${kind === 'proof' ? (ticket.contentType?.includes('png') ? 'png' : ticket.contentType?.includes('jpeg') ? 'jpg' : 'pdf') : 'pdf'}`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
@@ -210,19 +222,34 @@ export async function sendNotificationEmail({ submissionId, to, subject, body })
 
 /** Triggers a browser download of canonical, signed, certificate, or audit-log evidence. */
 export async function downloadEvidencePdf(submissionId, kind = 'canonical', suggestedFilename) {
-  const url = `/api/roa-submissions/pdf?id=${encodeURIComponent(submissionId)}&kind=${encodeURIComponent(kind)}`;
+  const url = `/api/roa-submissions/pdf?id=${encodeURIComponent(submissionId)}&kind=${encodeURIComponent(kind)}&ticket=1`;
   const res = await fetch(url, { headers: { ...(await authHeader()) } });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data?.error || `Download ${kind} failed (${res.status})`);
   }
-  const blob = await res.blob();
+  const contentType = res.headers.get('content-type') || '';
+  let blob;
+  let ticketFilename = '';
+  if (contentType.includes('application/json')) {
+    const ticket = await res.json();
+    const direct = await fetch(ticket.url, { cache: 'no-store' });
+    if (!direct.ok) throw new Error('Download failed');
+    blob = await direct.blob();
+    if (blob.size !== ticket.size) throw new Error('Downloaded PDF size does not match');
+    const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (hash !== ticket.sha256) throw new Error('Downloaded PDF could not be verified');
+    ticketFilename = ticket.filename;
+  } else {
+    blob = await res.blob();
+  }
   const contentDisposition = res.headers.get('content-disposition') || '';
   const encodedFilename = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
   const quotedFilename = contentDisposition.match(/filename="([^"]+)"/i)?.[1];
   let serverFilename = '';
   try {
-    serverFilename = encodedFilename ? decodeURIComponent(encodedFilename) : (quotedFilename || '');
+    serverFilename = ticketFilename || (encodedFilename ? decodeURIComponent(encodedFilename) : (quotedFilename || ''));
   } catch {
     serverFilename = quotedFilename || '';
   }

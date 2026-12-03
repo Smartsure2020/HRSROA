@@ -132,7 +132,8 @@ describe('CRM evidence payload', () => {
     const sent = JSON.parse(fetchSpy.mock.calls[0][1].body);
     expect(sent.signingProvider).toBe('documenso');
     expect(sent.evidence.auditLog).toEqual({
-      pdfBase64: evidence.audit.toString('base64'), sha256: sha256HexOfBytes(evidence.audit),
+      signedUrl: `https://project.supabase.co/storage/v1/object/sign/roa-pdfs/${submissionId}/audit-log.pdf?token=test`,
+      size: evidence.audit.length, sha256: sha256HexOfBytes(evidence.audit),
     });
     expect(sent.evidence.signedRoa.sha256).toBe(sha256HexOfBytes(evidence.signed));
     expect(sent.evidence.certificate.sha256).toBe(sha256HexOfBytes(evidence.certificate));

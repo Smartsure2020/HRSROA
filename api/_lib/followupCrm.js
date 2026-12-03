@@ -1,4 +1,4 @@
-import { updateFollowup, verifiedFollowupBytes } from './followupRepo.js';
+import { signedReadUrl, updateFollowup, verifiedFollowupBytes } from './followupRepo.js';
 
 const evidence = [
   ['source', 'source_path', 'source_sha256'],
@@ -18,8 +18,10 @@ export async function syncFollowupToCrm(row) {
   for (const [key, pathKey, hashKey] of evidence) {
     if (!row[pathKey]) continue;
     const bytes = await verifiedFollowupBytes(row[pathKey], row[hashKey]);
+    const max = key === 'proof' ? 5 * 1024 * 1024 : key === 'source' ? 12 * 1024 * 1024 : 25 * 1024 * 1024;
+    if (bytes.length > max) throw new Error('evidence_too_large');
     files[key] = {
-      base64: bytes.toString('base64'), sha256: row[hashKey],
+      signedUrl: await signedReadUrl(row[pathKey], 300), size: bytes.length, sha256: row[hashKey],
       contentType: key === 'proof' ? row.proof_content_type : 'application/pdf',
     };
   }
@@ -43,7 +45,8 @@ export async function syncFollowupToCrm(row) {
     return updateFollowup(row.id, { crm_sync_status: 'linked', crm_sync_error: null,
       crm_synced_at: new Date().toISOString() });
   } catch (error) {
-    await updateFollowup(row.id, { crm_sync_status: 'failed', crm_sync_error: error.message || 'crm_sync_failed' });
+    const code = /^[a-z0-9_]{1,64}$/.test(error?.message || '') ? error.message : 'crm_sync_failed';
+    await updateFollowup(row.id, { crm_sync_status: 'failed', crm_sync_error: code });
     throw error;
   } finally { clearTimeout(timer); }
 }
@@ -51,5 +54,9 @@ export async function syncFollowupToCrm(row) {
 export async function maybeSyncFollowupToCrm(row) {
   if (!['pending', 'completed', 'declined'].includes(row.status)) return row;
   try { return await syncFollowupToCrm(row); }
-  catch (error) { console.warn('Follow-up CRM sync deferred:', error?.message || 'sync_failed'); return row; }
+  catch (error) {
+    const code = /^[a-z0-9_]{1,64}$/.test(error?.message || '') ? error.message : 'sync_failed';
+    console.warn('Follow-up CRM sync deferred:', code);
+    return row;
+  }
 }

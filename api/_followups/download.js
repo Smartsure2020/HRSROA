@@ -1,5 +1,5 @@
 import { requireAuthenticatedBroker } from '../_lib/auth.js';
-import { isRequestId, ownedFollowup, verifiedFollowupBytes } from '../_lib/followupRepo.js';
+import { isRequestId, ownedFollowup, signedReadUrl, verifiedFollowupBytes } from '../_lib/followupRepo.js';
 
 const FILES = {
   source: ['source_path', 'source_sha256', 'application/pdf'],
@@ -24,8 +24,8 @@ export default async function handler(req, res) {
   if (!row[pathKey]) return res.status(409).json({ error: 'evidence_unavailable' });
   try {
     const bytes = await verifiedFollowupBytes(row[pathKey], row[hashKey]);
-    res.setHeader('Content-Type', defaultType || row.proof_content_type);
-    res.setHeader('Content-Disposition', `attachment; filename="${id}-${kind}"`);
-    return res.status(200).send(bytes);
+    const url = await signedReadUrl(row[pathKey], 120);
+    return res.status(200).json({ url, size: bytes.length, sha256: row[hashKey],
+      contentType: defaultType || row.proof_content_type });
   } catch { return res.status(500).json({ error: 'evidence_unavailable' }); }
 }

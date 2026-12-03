@@ -1,14 +1,14 @@
-import { randomBytes } from 'node:crypto';
 import { requireAuthenticatedBroker } from '../_lib/auth.js';
 import {
   addFollowupFields, createFollowupEnvelope, distributeDocumensoEnvelope,
   findDocumensoEnvelopeByExternalId, getDocumensoEnvelope, isDocumensoConfigured,
 } from '../_lib/documensoClient.js';
 import {
-  hashAccessToken, isRequestId, ownedFollowup, publicFollowup,
+  isRequestId, ownedFollowup, publicFollowup,
   reserveFollowupSend, updateFollowup, verifiedFollowupBytes,
 } from '../_lib/followupRepo.js';
 import { maybeSyncFollowupToCrm } from '../_lib/followupCrm.js';
+import { sendBankingInvitation, verifiedSigningUrl } from '../_lib/followupInvitation.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -21,7 +21,7 @@ export default async function handler(req, res) {
   if (!owned) return res.status(404).json({ error: 'not_found' });
   if (!isDocumensoConfigured()) return res.status(503).json({ error: 'documenso_not_configured' });
   let row = owned.request;
-  if (row.envelope_id && row.status !== 'sending') {
+  if (row.envelope_id && row.status !== 'sending' && (row.kind !== 'banking' || row.invitation_sent_at)) {
     return res.status(200).json({ request: publicFollowup(row), repeated: true });
   }
   if (!row.envelope_id) {
@@ -40,17 +40,9 @@ export default async function handler(req, res) {
   let envelopeId = row.envelope_id || null;
   try {
     const bytes = await verifiedFollowupBytes(row.source_path, row.source_sha256);
-    let redirectUrl;
-    if (row.kind === 'banking' && !envelopeId) {
-      const accessToken = randomBytes(32).toString('base64url');
-      const origin = process.env.HRS_ROA_PUBLIC_URL;
-      if (!origin) throw new Error('public_url_not_configured');
-      redirectUrl = `${new URL('/banking-proof', origin)}#${row.id}.${accessToken}`;
-      row = await updateFollowup(id, { proof_access_hash: hashAccessToken(accessToken) });
-    }
     if (!envelopeId) {
       try {
-        envelopeId = await createFollowupEnvelope({ request: row, pdfBytes: bytes, redirectUrl });
+        envelopeId = await createFollowupEnvelope({ request: row, pdfBytes: bytes });
       } catch (error) {
         if (error?.status && error.status < 500) throw error;
         const recovered = await findDocumensoEnvelopeByExternalId(id);
@@ -68,12 +60,28 @@ export default async function handler(req, res) {
     if (String(envelope.status).toUpperCase() === 'DRAFT') {
       const itemId = await addFollowupFields({ envelopeId, request: row });
       row = await updateFollowup(id, { envelope_item_id: itemId });
-      await distributeDocumensoEnvelope({ envelopeId,
+      const distributed = await distributeDocumensoEnvelope({ envelopeId,
         subject: `Please sign your ${row.kind === 'schedule' ? 'policy schedule' : 'Banking Details Confirmation'} — HRS Insurance`,
         message: 'Please review and sign your document.', brokerEmail: broker.brokerEmail,
-        redirectUrl: row.kind === 'banking' ? envelope?.meta?.redirectUrl || redirectUrl : undefined,
+        distributionMethod: row.kind === 'banking' ? 'NONE' : 'EMAIL',
       });
+      if (row.kind === 'banking') {
+        const recipient = distributed?.recipients?.find(item =>
+          item.email?.toLowerCase() === row.signer_email.toLowerCase());
+        const signingUrl = verifiedSigningUrl(recipient?.signingUrl);
+        if (!signingUrl) throw new Error('provider_signing_url_unavailable');
+        row = await updateFollowup(id, { signing_url: signingUrl });
+      }
     }
+    if (row.kind === 'banking' && !row.signing_url) {
+      const current = await getDocumensoEnvelope(envelopeId);
+      const recipient = current?.recipients?.find(item =>
+        item.email?.toLowerCase() === row.signer_email.toLowerCase());
+      const signingUrl = verifiedSigningUrl(recipient?.signingUrl);
+      if (!signingUrl) throw new Error('provider_signing_url_unavailable');
+      row = await updateFollowup(id, { signing_url: signingUrl });
+    }
+    if (row.kind === 'banking' && !row.invitation_sent_at) row = await sendBankingInvitation(row);
     row = await updateFollowup(id, { status: 'pending', sent_at: new Date().toISOString() });
     row = await maybeSyncFollowupToCrm(row);
     return res.status(200).json({ request: publicFollowup(row) });
