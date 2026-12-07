@@ -2,6 +2,14 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/send-email.js": {
+      "includeFiles": "{node_modules/@napi-rs/**,node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs}"
+    },
+    "api/send-for-signature.js": {
+      "includeFiles": "{node_modules/@napi-rs/**,node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs}"
+    }
+  },
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api/:path*" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }

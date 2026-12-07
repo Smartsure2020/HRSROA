@@ -474,3 +474,10 @@ export async function ensurePdfStored(
 }
 
 export { StoragePaths };
+
+export async function signedSubmissionUrl(path, expiresIn = 120) {
+  const { data, error } = await getServerSupabase().storage.from(ROA_STORAGE_BUCKET)
+    .createSignedUrl(path, expiresIn);
+  if (error || !data?.signedUrl) throw error || new Error('download_url_unavailable');
+  return data.signedUrl;
+}

@@ -13,7 +13,7 @@
 //   • certificate  → StoragePaths.certificate(id); same 409 semantics.
 
 import { requireAuthenticatedBroker } from '../_lib/auth.js';
-import { downloadPdf, loadSubmissionForBroker, StoragePaths } from '../_lib/submissionRepo.js';
+import { downloadPdf, loadSubmissionForBroker, signedSubmissionUrl, StoragePaths } from '../_lib/submissionRepo.js';
 import { sha256HexOfBytes } from '../_lib/sha256.js';
 import { isSubmissionId } from '../../src/lib/roaSubmissionSnapshot.js';
 import { buildDerivedCompliancePdf, DERIVED_COMPLIANCE_KINDS } from '../_lib/derivedCompliancePdf.js';
@@ -89,6 +89,14 @@ export default async function handler(req, res) {
   }
 
   const filename = `${id}-${kind}.pdf`;
+  if (req.query?.ticket === '1') {
+    let signedUrl;
+    try { signedUrl = await signedSubmissionUrl(storagePath); }
+    catch { return res.status(502).json({ error: 'download_unavailable' }); }
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.status(200).json({ url: signedUrl, size: bytes.length,
+      sha256: expectedHash || sha256HexOfBytes(bytes), filename });
+  }
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Length', String(bytes.length));
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

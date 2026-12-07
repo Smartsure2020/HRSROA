@@ -8,7 +8,13 @@
 
 import { requireAuthenticatedBroker } from './_lib/auth.js';
 
+export const config = { api: { bodyParser: { sizeLimit: '1mb' } } };
+
 export default async function handler(req, res) {
+  if (req.query?.operation === 'followup-proof') {
+    // The public banking route requires a one-time invitation code or a scoped session.
+    return (await import('./_followups/proof.js')).default(req, res);
+  }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   // Auth is still checked so this endpoint cannot be used as an unauthenticated
   // probe against the deprecation contract.
