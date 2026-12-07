@@ -2,9 +2,18 @@
 
 ## Candidate revisions
 
-- HRSROA code commit: `37290bcbdae07249f15a8b9eafb86a930d7dfe72`.
+- HRSROA code commit: `1923d3612d5edd93e787856599dd71e6107456ba` (includes the staging-discovered PDF runtime packaging fix).
 - hrs-crm code commit: `17ec2a0ee92c0e311142bf479bc3a73e8f8b1baf`.
-- HRS draft PR #12 stays stacked on `feat/roa-amend-roa`; CRM draft PR #15 targets `main`. Do not retarget HRS to `main` until the amendment branch is merged or its feature-only commits are rebased.
+- Both draft PRs now target `main`. Amendment PR #10 was already merged; a fresh remote ancestry check confirmed that `feat/roa-amend-roa` is included in `main` before retargeting HRS PR #12. Its feature-only diff is 41 files, including the staging packaging fix in `vercel.json`.
+
+## Staging progress — 2026-12-07
+
+- CRM migration 028 was applied by the operator and verified: follow-up table and immutability trigger present, RLS enabled, browser SELECT denied, service-role INSERT allowed. CRM Preview `dpl_6czB2W3NSHa7XivjsquKoZar7Cjv` is READY at `17ec2a0`.
+- Both HRS follow-up migrations applied successfully in `HRS ROA Staging` (`rylfshngbafldisqrhec`). All seven invitation/session columns and the service-only access boundary were verified.
+- Required branch configuration entries are present. Both deployed broker endpoints return 401 without app authentication. The initial HRS banking-proof API failed at import with `DOMMatrix is not defined`; commit `1923d36` explicitly includes the existing PDF.js canvas dependencies and worker in the two affected Vercel function bundles. Preview `dpl_E4W7vhiNE5u7GonrRHgvMAyS93Js` is READY at that commit. Deployed rechecks passed: nonexistent proof request gives 404, wrong-method schedule creation gives 405, unauthenticated broker follow-up listing gives 401. Parsing an actual uploaded PDF remains part of the authenticated journey checks.
+- The operator approved making only the HRS follow-up Preview hostname public for acceptance: `hrsroa-git-feat-roa-followu-ec98a1-juan-pauls-projects-0bbfd34a.vercel.app`. Its account-free banking page now returns 200. Restore that hostname's Vercel protection when acceptance finishes; production protection was not changed.
+- Test broker: `juan-paul@hrsinsurance.co.za` (confirmed existing staging account). Controlled test recipient: `marketing@smartsure2020.co.za`. There is no completed staging ROA for that broker/recipient combination yet. Create a new clearly synthetic ROA; do not change an existing signed revision's signer.
+- Browser automation currently cannot start (`failed to write kernel assets`), so authenticated browser journeys remain unexecuted. No client invitation has been sent in this staging run. Both PRs remain draft.
 
 ## Client and broker journey
 
@@ -45,7 +54,7 @@ Local or mocked checks:
 - One-time code and session boundary: a preview GET leaves the code unused; wrong or replayed code does not grant access; a mismatched Documenso recipient cannot receive the signing link.
 - CRM follow-up and original signed-ROA evidence sets above the old 4.5 MB request limit file successfully in mocked storage. Identical retries are adopted; different hashes conflict.
 - HRS migration applies twice in local Postgres without granting recipient/browser table access.
-- HRS full tests: 709 passed. ESLint and production build passed. HRS typecheck has 223 diagnostics on both this branch and the stacked amendment base with the same per-file counts.
+- Before staging, HRS full tests: 709 passed. At packaging commit `1923d36`, the full suite had 708 passes and one 30-second migration-test timeout while lint/build ran concurrently; that test passed in isolation in 15 seconds. ESLint and production build passed at that commit. The earlier HRS typecheck comparison found 223 diagnostics on both this branch and the amendment base with the same per-file counts.
 - CRM full tests: 459 passed and two XLSX dependency-pin checks failed. ESLint, typecheck and production build passed. The two XLSX failures reproduce on `main` with the same installed `xlsx` 0.18.5 versus lockfile 0.20.3 mismatch.
 
 Deployed staging checks still required:
