@@ -3,6 +3,8 @@ import { ArrowLeft, Download, Pencil, RefreshCw, Send } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import AppHeader from '../components/hrs/AppHeader';
 import SignatureReminderButton from '../components/hrs/SignatureReminderButton';
+import CancelRoaButton from '../components/hrs/CancelRoaButton';
+import { CANCELLATION_REASONS } from '../lib/roaCancellation';
 import {
   downloadEvidencePdf,
   isPendingSubmission,
@@ -29,6 +31,7 @@ const FILTERS = [
   ['all', 'All'],
   ['awaiting', 'Awaiting signature'],
   ['completed', 'Completed'],
+  ['cancelled', 'Cancelled'],
   ['failed', 'Failed'],
   ['personal', 'Personal'],
   ['commercial', 'Commercial'],
@@ -44,6 +47,7 @@ function matchesFilter(item, filter) {
   if (filter === 'personal' || filter === 'commercial') return item.roaType?.toLowerCase() === filter;
   if (filter === 'awaiting') return item.status === 'awaiting_signature' || ['sent', 'delivered'].includes(item.signingStatus);
   if (filter === 'completed') return item.status === 'completed' || item.signingStatus === 'completed';
+  if (filter === 'cancelled') return item.status === 'voided';
   if (filter === 'failed') return item.status === 'signature_failed' || String(item.signingStatus || '').startsWith('failed');
   return true;
 }
@@ -361,6 +365,25 @@ export default function RoaRegister() {
                 submission={selected}
                 onSubmissionUpdate={(updated) => applyItems(items.map((item) => item.submissionId === updated.submissionId ? updated : item))}
               />
+              <CancelRoaButton
+                key={selected.submissionId}
+                submission={selected}
+                disabled={signatureSending}
+                onSubmissionUpdate={(updated) => applyItems(items.map((item) => item.submissionId === updated.submissionId ? updated : item))}
+              />
+              {selected.cancellationReason && selected.status === 'awaiting_signature' && (
+                <p className="basis-full text-sm text-amber-800" role="status">
+                  Cancellation is not yet confirmed. Use Cancel ROA to retry. Automatic reminders may still be active until cancellation is confirmed.
+                </p>
+              )}
+              {selected.status === 'voided' && (
+                <p className="basis-full text-sm text-hrs-muted" role="status">
+                  Cancelled. Signing reminders have stopped. The ROA history has been retained.
+                  {selected.cancellationReason && ` Reason: ${CANCELLATION_REASONS[selected.cancellationReason] || selected.cancellationReason}.`}
+                  {selected.cancelledAt && ` ${formatDate(selected.cancelledAt)}.`}
+                  {selected.cancelledBy && ` By ${selected.cancelledBy}.`}
+                </p>
+              )}
               {!isCrmSyncFinal(selected) && (
                 <button type="button" onClick={retryCrm} disabled={crmRetrying}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-hrs-orange text-[0.75rem] font-semibold text-hrs-blue disabled:opacity-40">

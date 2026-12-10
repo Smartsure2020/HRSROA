@@ -120,6 +120,13 @@ export function makeFakeDocumenso() {
       if (env) env.status = 'PENDING';
       return jsonResponse({ success: true });
     }
+    if (method === 'POST' && path === '/envelope/cancel') {
+      const env = envelopes.get(body?.envelopeId);
+      if (!env || env.deleted) return jsonResponse({ message: 'Envelope not found' }, 404);
+      if (env.status !== 'PENDING') return jsonResponse({ message: 'Only pending envelopes can be cancelled' }, 400);
+      env.status = 'CANCELLED';
+      return jsonResponse({ success: true });
+    }
     if (method === 'POST' && path === '/envelope/delete') {
       const env = envelopes.get(body?.envelopeId);
       if (!env || env.deleted) return jsonResponse({ message: 'Envelope not found' }, 404);

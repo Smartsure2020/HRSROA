@@ -45,6 +45,7 @@ export function reminderCooldownSeconds(lastReminderAt, now = Date.now()) {
 /** UI gate on the broker-facing submission view (camelCase `toClientView` shape). */
 export function canOfferSignatureReminder(submission) {
   if (!submission) return false;
+  if (submission.cancellationReason) return false;
   return reminderBlockReason({
     provider: submission.signingProvider,
     hasEnvelope: Boolean(submission.signingEnvelopeId),
@@ -54,6 +55,7 @@ export function canOfferSignatureReminder(submission) {
 }
 
 const ERROR_MESSAGES = {
+  cancellation_requested: 'Cancellation has been requested for this ROA. Retry cancellation or refresh My ROAs to check its status.',
   no_signature_request: 'No signature request has been sent for this ROA yet.',
   reminder_not_supported: 'Reminders are only available for Documenso signature requests.',
   signature_completed: 'This ROA is already fully signed.',

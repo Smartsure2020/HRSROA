@@ -137,7 +137,9 @@ export function makeMockSupabase() {
   function whereMatches(row, filters) {
     for (const f of filters) {
       const [op, col, val] = f;
-      const v = row[col];
+      const v = col.includes('->')
+        ? col.split('->').reduce((value, key) => value?.[key], row)
+        : row[col];
       if (op === 'eq' && v !== val) return false;
       if (op === 'is' && !(val === null ? v === null || v === undefined : v === val)) return false;
       if (op === 'in' && !val.includes(v)) return false;

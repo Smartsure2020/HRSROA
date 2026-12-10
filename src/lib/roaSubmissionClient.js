@@ -170,6 +170,11 @@ export async function sendNotificationEmail({ submissionId, to, subject, body })
   return postJson('/api/roa-submissions/notify-email', { submissionId, to, subject, body });
 }
 
+export async function cancelRoa(submissionId, reason) {
+  if (!isSubmissionId(submissionId)) throw new Error('cancelRoa: invalid submissionId');
+  return postJson('/api/send-for-signature?operation=cancel-roa', { submissionId, reason });
+}
+
 /** Triggers a browser download of canonical, signed, certificate, or audit-log evidence. */
 export async function downloadEvidencePdf(submissionId, kind = 'canonical', suggestedFilename) {
   const url = `/api/roa-submissions/pdf?id=${encodeURIComponent(submissionId)}&kind=${encodeURIComponent(kind)}`;
