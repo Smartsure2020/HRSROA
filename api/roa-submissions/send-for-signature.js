@@ -188,6 +188,11 @@ export default async function handler(req, res) {
 
   const row = await loadSubmissionForBroker(submissionId, user);
   if (!row) return res.status(404).json({ error: 'not_found' });
+  // Check before the amendment gate: a cancelled replacement must never withdraw its
+  // predecessor as a side effect of a stale Send click.
+  if (row.status === 'voided' || row.signing_meta?.cancellation) {
+    return res.status(409).json({ error: 'submission_cancelled', submission: toClientView(row) });
+  }
 
   const signer = signerForSubmission(row);
   if (!signer) return res.status(409).json({ error: 'frozen_signer_identity_invalid' });

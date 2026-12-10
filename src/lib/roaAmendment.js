@@ -209,7 +209,7 @@ export function revisionStateLabel(item) {
     case 'completed': return 'Signed';
     case 'awaiting_signature': return 'Awaiting signature';
     case 'declined': return 'Declined';
-    case 'voided': return 'Voided';
+    case 'voided': return item?.cancellationReason ? 'Cancelled' : 'Voided';
     case 'expired': return 'Expired';
     case 'signature_failed': return 'Send failed';
     case 'submitted': return 'Not sent for signature';

@@ -13,6 +13,7 @@ export function buildSignatureSendFeedback(result, recipientEmail) {
 // Why a replacement (amended) revision was NOT sent. Every code here means nothing was
 // distributed and no second signing request exists.
 const SEND_REFUSAL_MESSAGES = Object.freeze({
+  submission_cancelled: 'Cancellation was requested for this ROA. It cannot be sent for signature. Review its status in My ROAs.',
   submission_superseded:
     'A newer revision of this ROA exists, so this one can no longer be sent for signature.',
   predecessor_completed:

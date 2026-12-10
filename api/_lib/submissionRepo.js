@@ -112,6 +112,25 @@ export async function insertSubmission(row) {
   return data;
 }
 
+// Cancellation writes compare the envelope and current lifecycle. In particular an unsent
+// cancellation cannot win after another request has reserved a send slot.
+export async function writeCancellation(row, broker, cancellation, { confirmed = false } = {}) {
+  const supabase = getServerSupabase();
+  const envelopeId = row.signing_envelope_id || null;
+  let query = supabase.from('roa_submissions').update({
+    signing_meta: { ...(row.signing_meta || {}), cancellation },
+    ...(confirmed ? { status: 'voided', signing_status: 'cancelled' } : {}),
+  }).eq('id', row.id).ilike('advisor_email', ownerEmailPattern(broker))
+    .is('completed_at', null).is('superseded_by_submission_id', null)
+    .is('docusign_envelope_id', null);
+  query = envelopeId
+    ? query.eq('signing_envelope_id', envelopeId).in('status', [...SUPERSEDABLE_STATUSES, 'voided'])
+    : query.is('signing_envelope_id', null).in('status', ['submitted', 'signature_failed']);
+  const { data, error } = await query.select('*').maybeSingle();
+  if (error) throw new Error(`Record cancellation failed: ${error.message}`);
+  return data || null;
+}
+
 export async function updateSubmission(submissionId, patch) {
   const supabase = getServerSupabase();
   const { data, error } = await supabase
@@ -122,6 +141,17 @@ export async function updateSubmission(submissionId, patch) {
     .single();
   if (error) throw new Error(`Update submission failed: ${error.message}`);
   return data;
+}
+
+// A reminder started in another tab must not overwrite a cancellation's audit metadata.
+export async function recordSignatureReminder(row, broker, signingMeta) {
+  const { data, error } = await getServerSupabase().from('roa_submissions')
+    .update({ signing_meta: signingMeta }).eq('id', row.id)
+    .ilike('advisor_email', ownerEmailPattern(broker))
+    .eq('status', 'awaiting_signature').eq('signing_envelope_id', row.signing_envelope_id)
+    .is('signing_meta->cancellation', null).select('*').maybeSingle();
+  if (error) throw new Error(`Record reminder failed: ${error.message}`);
+  return data || await loadSubmissionForBroker(row.id, broker);
 }
 
 // Lifecycle states in which a signing request may still be live (or was never sent). A row

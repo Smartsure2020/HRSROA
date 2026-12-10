@@ -17,6 +17,7 @@ import {
   ensurePdfStored,
   loadSubmissionForBroker,
   markSupersededVoided,
+  recordSignatureReminder,
   releaseSigningReservation,
   reserveSigningSlot,
   setCompletionIfMissing,
@@ -400,9 +401,10 @@ function reminderError(code, status, extra = {}) {
  * Never creates an envelope and never touches the send-for-signature idempotency path.
  * Eligibility is checked against the stored row first, then against the live provider state.
  */
-export async function sendReminderViaDocumenso({ submissionId, row }) {
+export async function sendReminderViaDocumenso({ row, broker }) {
   // Never nudge a client to sign a request that is about to be (or has been) replaced.
   if (row.superseded_by_submission_id) throw reminderError('submission_superseded', 409);
+  if (row.signing_meta?.cancellation) throw reminderError('cancellation_requested', 409);
 
   const blocked = reminderBlockReason({
     provider: row.signing_provider,
@@ -462,7 +464,7 @@ export async function sendReminderViaDocumenso({ submissionId, row }) {
   };
   let updated = row;
   try {
-    updated = await updateSubmission(submissionId, { signing_meta: meta });
+    updated = await recordSignatureReminder(row, broker, meta) || row;
   } catch (dbErr) {
     // The reminder was delivered; only the cooldown bookkeeping failed.
     console.error('send-reminder: could not record reminder', dbErr?.message);

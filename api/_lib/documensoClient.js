@@ -228,8 +228,8 @@ export async function redistributeDocumensoEnvelope({ envelopeId, recipientIds }
   });
 }
 
-// Withdraws an envelope. Documenso v2 has no separate "cancel": POST /envelope/delete is the
-// only withdrawal call (the migration guide maps v1 DELETE /documents/{id} to it). For a
+// Legacy amendment withdrawal via deletion. Standalone cancellation uses /envelope/cancel
+// to retain the provider document and audit history. For a
 // PENDING envelope the vendor documents it as irreversible — signatures are voided and the
 // recipients are told — so the caller MUST NOT treat a successful response as proof: it
 // verifies the outcome with a follow-up GET (see ./supersession.js). The response body is
@@ -248,6 +248,18 @@ export async function deleteDocumensoEnvelope(envelopeId) {
   if (!response.ok) throw await parseError(response);
   const body = await response.json().catch(() => ({}));
   return { requested: true, body };
+}
+
+// Only PENDING envelopes can be cancelled. Always verify with GET afterwards, including
+// after errors: a timeout or a concurrent cancellation can still have succeeded.
+export async function cancelDocumensoEnvelope(envelopeId, reason) {
+  const { apiBase, apiToken } = getConfig();
+  const response = await fetch(`${apiBase}/envelope/cancel`, {
+    method: 'POST',
+    headers: { Authorization: apiToken, Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ envelopeId, reason }),
+  });
+  if (!response.ok) throw await parseError(response);
 }
 
 export async function getDocumensoEnvelopeStatus(envelopeId) {

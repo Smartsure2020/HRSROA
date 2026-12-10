@@ -25,7 +25,7 @@ export default async function handler(req, res) {
   if (!row) return res.status(404).json({ error: 'not_found' });
 
   try {
-    const result = await sendReminderViaDocumenso({ submissionId, row });
+    const result = await sendReminderViaDocumenso({ submissionId, row, broker: user });
     return res.status(200).json({
       ok: true,
       provider: 'documenso',
